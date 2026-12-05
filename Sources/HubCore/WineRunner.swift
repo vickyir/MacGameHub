@@ -180,7 +180,8 @@ public final class WineRunner: @unchecked Sendable {
     }
 
     /// Bump when ``prepare(_:)`` changes what it writes, so existing bottles are prepared again.
-    static let bottleRevision = 4
+    /// 5: the XInput DLL's named exports moved to Windows' ordinals (games importing by ordinal crashed).
+    static let bottleRevision = 5
 
     /// Brings a bottle up to this engine: the first Wine command updates the prefix (a bottle made with
     /// an older Wine), then launcher clients get their DXVK overrides (``LauncherCompatibility``) and

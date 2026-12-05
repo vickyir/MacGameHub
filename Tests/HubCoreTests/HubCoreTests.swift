@@ -332,6 +332,45 @@ final class HubCoreTests: XCTestCase {
             XCTAssertNil(x64.range(of: Data("Wine builtin DLL".utf8)))
         }
     }
+
+    /// Games may look XInput up by ordinal (PES 2019 does): a function missing from Windows' ordinal
+    /// makes GetProcAddress return NULL and the game jump to address 0.
+    func testXInputFixOrdinals() throws {
+        let expected = [2: "XInputGetState", 3: "XInputSetState", 4: "XInputGetCapabilities", 5: "XInputEnable",
+                        6: "XInputGetDSoundAudioDeviceGuids", 7: "XInputGetBatteryInformation", 8: "XInputGetKeystroke",
+                        10: "XInputGetAudioDeviceIds"]
+        for dll in [XInputFixDLLs.x64, XInputFixDLLs.x86] {
+            let exports = try XCTUnwrap(peExports(dll))
+            for (ordinal, name) in expected { XCTAssertEqual(exports[ordinal], name, "ordinal \(ordinal)") }
+            for ordinal in [100, 101, 102, 103, 104, 108] { XCTAssertNotNil(exports[ordinal], "ordinal \(ordinal)") }
+        }
+    }
+
+    /// Ordinal → name ("" for ordinal-only exports) from a PE file's export table.
+    private func peExports(_ dll: Data) -> [Int: String]? {
+        let b = [UInt8](dll)
+        func u16(_ o: Int) -> Int { Int(b[o]) | Int(b[o + 1]) << 8 }
+        func u32(_ o: Int) -> Int { u16(o) | u16(o + 2) << 16 }
+        let pe = u32(0x3C), optional = pe + 24, sections = optional + u16(pe + 20)
+        let directories = optional + (u16(optional) == 0x20B ? 112 : 96)
+        func offset(_ rva: Int) -> Int? {
+            for i in 0..<u16(pe + 6) {
+                let s = sections + 40 * i, va = u32(s + 12), size = max(u32(s + 8), u32(s + 16))
+                if rva >= va && rva < va + size { return rva - va + u32(s + 20) }
+            }
+            return nil
+        }
+        guard let e = offset(u32(directories)), let functions = offset(u32(e + 28)),
+              let names = offset(u32(e + 32)), let ordinals = offset(u32(e + 36)) else { return nil }
+        let base = u32(e + 16)
+        var result: [Int: String] = [:]
+        for i in 0..<u32(e + 20) where u32(functions + 4 * i) != 0 { result[base + i] = "" }
+        for i in 0..<u32(e + 24) {
+            guard let start = offset(u32(names + 4 * i)), let end = b[start...].firstIndex(of: 0) else { return nil }
+            result[base + u16(ordinals + 2 * i)] = String(decoding: b[start..<end], as: UTF8.self)
+        }
+        return result
+    }
 }
 
 

@@ -7,8 +7,12 @@ ZIG="${ZIG:-zig}"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 
-exports=(XInputGetState XInputSetState XInputGetCapabilities XInputEnable XInputGetBatteryInformation
-         XInputGetKeystroke XInputGetDSoundAudioDeviceGuids XInputGetAudioDeviceIds)
+# Named exports at the ordinals Windows' xinput1_3/1_4 give them. Without explicit ordinals the linker numbers
+# them after 108, and a game that imports XInput by ordinal (PES 2019 does) gets NULL from GetProcAddress
+# and jumps to address 0.
+exports=("XInputGetState 2" "XInputSetState 3" "XInputGetCapabilities 4" "XInputEnable 5"
+         "XInputGetDSoundAudioDeviceGuids 6" "XInputGetBatteryInformation 7" "XInputGetKeystroke 8"
+         "XInputGetAudioDeviceIds 10")
 ordinals=("XInputGetStateEx 100 8" "XInputWaitForGuideButton 101 12" "XInputCancelGuideButtonWait 102 4"
           "XInputPowerOffController 103 4" "XInputGetBaseBusInformation 104 8" "XInputGetCapabilitiesEx 108 16")
 # Argument bytes of each export, for the 32-bit stdcall names (bash 3.2 has no associative arrays).
@@ -24,8 +28,9 @@ stack() {
 for target in x86_64 x86; do
   def="$OUT/$target.def"
   { echo "LIBRARY xinput1_4"; echo "EXPORTS"
-    for name in "${exports[@]}"; do
-      if [ "$target" = x86 ]; then echo "  $name=$name@$(stack "$name")"; else echo "  $name"; fi
+    for entry in "${exports[@]}"; do
+      read -r name ord <<<"$entry"
+      if [ "$target" = x86 ]; then echo "  $name=$name@$(stack "$name") @$ord"; else echo "  $name @$ord"; fi
     done
     for entry in "${ordinals[@]}"; do
       read -r name ord bytes <<<"$entry"
