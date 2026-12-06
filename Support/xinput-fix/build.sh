@@ -36,7 +36,7 @@ for target in x86_64 x86; do
       read -r name ord bytes <<<"$entry"
       if [ "$target" = x86 ]; then echo "  $name=$name@$bytes @$ord NONAME"; else echo "  $name @$ord NONAME"; fi
     done; } > "$def"
-  "$ZIG" cc -target "$target-windows-gnu" -shared -O2 -s -o "$OUT/$target.dll" xinput_fix.c "$def"
+  "$ZIG" cc -target "$target-windows-gnu" -shared -O2 -s -o "$OUT/$target.dll" xinput_fix.c "$def" -luser32
 done
 
 swift="../../Sources/HubCore/XInputFixDLLs.swift"

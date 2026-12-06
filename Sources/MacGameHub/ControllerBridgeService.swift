@@ -9,7 +9,9 @@ import HubCore
 @MainActor
 final class ControllerBridgeService {
     private let bridge: ControllerBridge
-    private var slots: [ObjectIdentifier: Int] = [:]
+    /// Which slot each controller has; keeps a pad that reconnects in its player (see ``ControllerSlots``).
+    private var slots = ControllerSlots<ObjectIdentifier>()
+    private var controllers: [ObjectIdentifier: GCController] = [:]
     private var heartbeat: Timer?
     private var observers: [NSObjectProtocol] = []
 
@@ -40,10 +42,10 @@ final class ControllerBridgeService {
     }
 
     private func attach(_ controller: GCController) {
-        guard let pad = controller.extendedGamepad, slots[ObjectIdentifier(controller)] == nil else { return }
-        let used = Set(slots.values)
-        guard let slot = (0..<ControllerBridge.slotCount).first(where: { !used.contains($0) }) else { return }
-        slots[ObjectIdentifier(controller)] = slot
+        let id = ObjectIdentifier(controller)
+        guard let pad = controller.extendedGamepad, controllers[id] == nil,
+              let slot = slots.attach(id, kind: Self.kind(of: controller)) else { return }
+        controllers[id] = controller
         controller.playerIndex = GCControllerPlayerIndex(rawValue: slot) ?? .indexUnset
         pad.valueChangedHandler = { [weak self, weak controller] _, _ in
             guard let controller else { return }
@@ -53,12 +55,32 @@ final class ControllerBridgeService {
     }
 
     private func detach(_ controller: GCController) {
-        guard let slot = slots.removeValue(forKey: ObjectIdentifier(controller)) else { return }
-        bridge.update(slot: slot, pad: nil)
+        let id = ObjectIdentifier(controller)
+        controllers[id] = nil
+        switch slots.detach(id) {
+        case nil:
+            return
+        case .move(let other, let from, let to)?:
+            controllers[other]?.playerIndex = GCControllerPlayerIndex(rawValue: to) ?? .indexUnset
+            bridge.move(from: from, to: to)
+        case .hold(let slot, let token)?:
+            bridge.update(slot: slot, pad: BridgePad())
+            Timer.scheduledTimer(withTimeInterval: ControllerSlots<ObjectIdentifier>.holdTime, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.slots.release(slot: slot, token: token) else { return }
+                    self.bridge.update(slot: slot, pad: nil)
+                }
+            }
+        }
+    }
+
+    /// What kind of controller this is; two connections of one pad match, as do two identical pads.
+    private static func kind(of controller: GCController) -> String {
+        "\(controller.vendorName ?? "?")|\(controller.productCategory)"
     }
 
     private func publish(_ controller: GCController) {
-        guard let slot = slots[ObjectIdentifier(controller)], let gamepad = controller.extendedGamepad else { return }
+        guard let slot = slots.slot(of: ObjectIdentifier(controller)), let gamepad = controller.extendedGamepad else { return }
         bridge.update(slot: slot, pad: Self.pad(from: gamepad))
     }
 

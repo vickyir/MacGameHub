@@ -63,6 +63,18 @@ public final class ControllerBridge: @unchecked Sendable {
         write()
     }
 
+    /// Moves a slot's controller into another slot (which it replaces) in one write, so the DLL never
+    /// reads a moment with the controller in neither slot.
+    public func move(from source: Int, to target: Int) {
+        let range = 0..<Self.slotCount
+        guard range.contains(source), range.contains(target), source != target else { return }
+        lock.lock(); defer { lock.unlock() }
+        pads[target] = pads[source]
+        pads[source] = nil
+        packet &+= 1
+        write()
+    }
+
     /// Called on a timer; lets the DLL tell a live bridge from a stale file.
     public func beat() {
         lock.lock(); defer { lock.unlock() }

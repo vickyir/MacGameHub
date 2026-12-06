@@ -95,6 +95,14 @@ MacGameHub membaca controller lewat framework GameController macOS dan memberika
 DLL XInput kecil (`Support/xinput-fix`, ditanam di `XInputFixDLLs.swift`). Jalur HID bawaan Wine dimatikan,
 karena setiap laporan controller (ratusan per detik) harus lewat `wineserver` dan membuat game stutter
 (terukur: wineserver/winedevice ±55% CPU saat main). MacGameHub harus tetap terbuka selama bermain.
+
+Controller Bluetooth yang putus-sambung tetap di player-nya (lihat `ControllerSlots`): slotnya ditahan
+5 detik sebagai pad diam, dan controller yang tersambung lagi kembali ke slot itu. Kalau putusnya lebih
+lama, DLL mengirim `WM_DEVICECHANGE` ke jendela game seperti Windows, karena game seperti PES 2019 baru
+mencari controller lagi setelah diberi tahu. Kejadian controller per game tercatat di
+`~/Library/Application Support/MacGameHub/controller-state.bin.log` (slot tersambung/putus, jumlah
+jendela yang diberi tahu, dan kapan game membaca slot itu lagi).
+
 Untuk game lama yang hanya memakai DirectInput, pilih **Controller → Wine HID** di pengaturan bottle.
 
 ## Tips kompatibilitas

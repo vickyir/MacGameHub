@@ -302,6 +302,60 @@ final class HubCoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: url)[16], 0)
     }
 
+    func testBridgeMoveSlot() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("bridge-\(UUID().uuidString).bin")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let bridge = ControllerBridge(fileURL: url)
+        var pad = BridgePad()
+        pad.buttons = BridgePad.a
+        bridge.update(slot: 1, pad: pad) // a reconnect landed in slot 1, Player 1 is empty
+        bridge.move(from: 1, to: 0)
+        let data = try Data(contentsOf: url)
+        XCTAssertEqual(data[16], 1)      // slot 0 connected
+        XCTAssertEqual(data[16 + 2], 0)  // with the moved pad's buttons (A = 0x1000)
+        XCTAssertEqual(data[16 + 3], 0x10)
+        XCTAssertEqual(data[32], 0)      // slot 1 empty
+    }
+
+    /// What happened mid-match: the pad's new self arrived before its old self left, landing as Player 2.
+    func testReconnectBeforeDisconnectKeepsPlayerOne() {
+        var slots = ControllerSlots<String>()
+        let t0 = Date()
+        XCTAssertEqual(slots.attach("old", kind: "GuliKit", at: t0), 0)
+        XCTAssertEqual(slots.attach("new", kind: "GuliKit", at: t0 + 1), 1)
+        XCTAssertEqual(slots.detach("old", at: t0 + 2), .move("new", from: 1, to: 0))
+        XCTAssertEqual(slots.slot(of: "new"), 0)
+    }
+
+    func testShortDropGetsSlotBackBeforeRelease() {
+        var slots = ControllerSlots<String>()
+        XCTAssertEqual(slots.attach("old", kind: "GuliKit"), 0)
+        guard case .hold(let slot, let token)? = slots.detach("old") else { return XCTFail("slot not held") }
+        XCTAssertEqual(slot, 0)
+        XCTAssertEqual(slots.attach("new", kind: "GuliKit"), 0)
+        XCTAssertFalse(slots.release(slot: slot, token: token)) // taken back: never shown as disconnected
+    }
+
+    func testLongDropReleasesThenReconnectsAsPlayerOne() {
+        var slots = ControllerSlots<String>()
+        XCTAssertEqual(slots.attach("old", kind: "GuliKit"), 0)
+        guard case .hold(let slot, let token)? = slots.detach("old") else { return XCTFail("slot not held") }
+        XCTAssertTrue(slots.release(slot: slot, token: token))
+        XCTAssertEqual(slots.attach("new", kind: "GuliKit"), 0)
+    }
+
+    func testHeldSlotIsKeptForItsKindAndPlayersStayPut() {
+        var slots = ControllerSlots<String>()
+        let t0 = Date()
+        XCTAssertEqual(slots.attach("p1", kind: "GuliKit", at: t0), 0)
+        XCTAssertEqual(slots.attach("p2", kind: "GuliKit", at: t0), 1)
+        // Player 1 leaves long after Player 2 joined: no reconnect, Player 2 stays Player 2.
+        XCTAssertEqual(slots.detach("p1", at: t0 + 120), .hold(slot: 0, token: 1))
+        XCTAssertEqual(slots.slot(of: "p2"), 1)
+        // Another kind of pad doesn't take Player 1's held slot.
+        XCTAssertEqual(slots.attach("other", kind: "DualSense", at: t0 + 121), 2)
+    }
+
     func testOldBottleSettingsStillDecode() throws {
         let json = #"{"windowsVersion":"win11","sync":"msync","metalHUD":false,"retinaMode":false,"advertiseAVX":true,"dxrSupport":false,"debugLogging":false,"extraEnvironment":{}}"#
         let settings = try JSONDecoder().decode(BottleSettings.self, from: Data(json.utf8))
